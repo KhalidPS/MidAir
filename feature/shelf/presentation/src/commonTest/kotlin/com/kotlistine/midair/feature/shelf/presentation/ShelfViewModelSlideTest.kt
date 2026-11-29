@@ -685,6 +685,58 @@ class ShelfViewModelSlideTest {
     }
 
     @Test
+    fun `a card sliding in when the link drops is withdrawn, and its late moves are ignored`() = runTest {
+        viewModel.onAction(ShelfAction.OnViewportChanged(widthPx = 700, heightPx = 1500))
+        viewModel.events.test {
+            peer.transport.deliver(peerStart)
+            skipItems(1)
+            peer.transport.deliver(move(penetrationMm = 20f))
+            skipItems(1)
+
+            peer.linked.value = false
+
+            assertThat(awaitItem()).isEqualTo(ShelfEvent.PeerCardWithdrawn("9"))
+            peer.transport.deliver(move(penetrationMm = 25f, seq = 2))
+            peer.transport.deliver(commit("9"))
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `a card sliding in from a peer gone quiet is withdrawn once a ping goes unanswered`() = runTest {
+        viewModel.onAction(ShelfAction.OnViewportChanged(widthPx = 700, heightPx = 1500))
+        viewModel.events.test {
+            peer.transport.deliver(peerStart)
+            skipItems(1)
+
+            // The link still says it is up, but nothing comes any more.
+            testScheduler.advanceTimeBy(1_600)
+            assertThat(peer.transport.sent.filterIsInstance<SlideMessage.Ping>().size).isEqualTo(2)
+            expectNoEvents()
+            testScheduler.advanceTimeBy(3_100)
+
+            assertThat(awaitItem()).isEqualTo(ShelfEvent.PeerCardWithdrawn("9"))
+        }
+    }
+
+    @Test
+    fun `a card held still on the peer stays while the peer answers its pings`() = runTest {
+        viewModel.onAction(ShelfAction.OnViewportChanged(widthPx = 700, heightPx = 1500))
+        viewModel.events.test {
+            peer.transport.deliver(peerStart)
+            skipItems(1)
+
+            repeat(4) {
+                testScheduler.advanceTimeBy(1_600)
+                peer.transport.deliver(SlideMessage.Pong(pingSentAtMillis = 0))
+            }
+            testScheduler.advanceTimeBy(1_000)
+
+            expectNoEvents()
+        }
+    }
+
+    @Test
     fun `a card let go on the peer waits in its slot, then becomes the received item in place`() = runTest {
         val arrival = CompletableDeferred<Result<String, DataError>>()
         createViewModel(FakePeer(onReceive = { arrival.await() }))

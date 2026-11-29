@@ -103,6 +103,18 @@ private val HoldLimit = 12.seconds
  */
 private val PutBackGrace = 800.milliseconds
 
+/**
+ * The peer's card in the air with nothing heard from the peer for this long: the link is asked whether it is still
+ * there (a [SlideMessage.Ping]). A finger held still on the peer sends no moves, so silence alone proves nothing.
+ */
+private val PeerQuietLimit = 1500.milliseconds
+
+/**
+ * No answer to that ping, or any other word, within this long: the link is gone, even if it hasn't said so yet (Nearby
+ * can take several seconds to notice), and the peer's card is withdrawn. Long enough for a link busy with a file.
+ */
+private val PeerAnswerWait = 3.seconds
+
 class ShelfViewModel(
     private val repository: ShelfRepository,
     private val density: ScreenDensity,
@@ -175,6 +187,9 @@ class ShelfViewModel(
     private var streamedFromPeer: String? = null
     private var viewportWidthPx = 0
     private var roundTripMillis = 0f
+
+    /** Counts every message from the peer: a peer's card in the air is withdrawn once this stops moving. */
+    private var heardFromPeer = 0
 
     /** Messages to the peer go out one at a time, in order, whatever the transport's own threading. */
     private val sendLock = Mutex()
@@ -779,6 +794,7 @@ class ShelfViewModel(
     }
 
     private suspend fun onPeerMessage(peer: SlidePeer, message: SlideMessage) {
+        heardFromPeer++
         try {
             handlePeerMessage(peer, message)
         } finally {
@@ -796,7 +812,9 @@ class ShelfViewModel(
                 roundTripMillis = if (roundTripMillis == 0f) sample else roundTripMillis * 0.8f + sample * 0.2f
             }
             is SlideMessage.DragStart -> {
-                incoming = IncomingSlide(message)
+                val slide = IncomingSlide(message)
+                incoming = slide
+                watchPeerCard(peer, slide)
                 // Measure the link now: the answer is back long before the card reaches the edge.
                 post(SlideMessage.Ping(clock.now().toEpochMilliseconds()))
                 eventChannel.send(
@@ -826,18 +844,7 @@ class ShelfViewModel(
                     }
                     else -> return
                 }
-                val hadPlayed = following?.takeIf { it.itemId == id }?.hasPlayed == true
-                if (following?.itemId == id || _state.value.playing?.itemId == id) stopVideo()
-                // What was read of its video is no longer wanted, unless it still plays over there: its card may be
-                // lifted again any moment, and reading its index again takes 1.3 to 2.7 s.
-                if (hinted?.itemId == id) {
-                    keptForRelift = id
-                    // Pulled back before its first frame showed: nothing of its pictures is here to start from.
-                    playedBeforePullBack = hadPlayed
-                } else {
-                    peer.media?.forget(id)
-                }
-                eventChannel.send(ShelfEvent.PeerCardWithdrawn(id))
+                withdrawPeerCard(peer, id)
             }
             is SlideMessage.PlaybackOffer -> {
                 peerCard(message.itemId)?.videoOffered = true
@@ -1402,8 +1409,55 @@ class ShelfViewModel(
         updateWatching()
     }
 
-    /** The link dropped: whatever was held in the air, on either side, goes back. */
+    /**
+     * Keeps an eye on the peer's card [slide] while it comes in over the edge: when the peer goes quiet and doesn't
+     * answer a ping either, the link is gone, and the card is withdrawn instead of hanging half-way in for good.
+     */
+    private fun watchPeerCard(peer: SlidePeer, slide: IncomingSlide) {
+        viewModelScope.launch {
+            while (true) {
+                val heard = heardFromPeer
+                delay(PeerQuietLimit)
+                if (incoming !== slide) return@launch
+                if (heardFromPeer != heard) continue
+                post(SlideMessage.Ping(clock.now().toEpochMilliseconds()))
+                delay(PeerAnswerWait)
+                if (incoming !== slide) return@launch
+                if (heardFromPeer != heard) continue
+                withdrawIncoming(peer)
+                return@launch
+            }
+        }
+    }
+
+    /** The peer's card coming in over the edge won't come any further: it goes back out, and fetches go on. */
+    private suspend fun withdrawIncoming(peer: SlidePeer?) {
+        val slide = incoming ?: return
+        incoming = null
+        syncCardInAir()
+        withdrawPeerCard(peer, slide.start.itemId)
+    }
+
+    /** The peer's card [id] goes back out of this screen, with the video it played here. */
+    private suspend fun withdrawPeerCard(peer: SlidePeer?, id: String) {
+        val hadPlayed = following?.takeIf { it.itemId == id }?.hasPlayed == true
+        if (following?.itemId == id || _state.value.playing?.itemId == id) stopVideo()
+        // What was read of its video is no longer wanted, unless it still plays over there: its card may be
+        // lifted again any moment, and reading its index again takes 1.3 to 2.7 s.
+        if (hinted?.itemId == id) {
+            keptForRelift = id
+            // Pulled back before its first frame showed: nothing of its pictures is here to start from.
+            playedBeforePullBack = hadPlayed
+        } else {
+            peer?.media?.forget(id)
+        }
+        eventChannel.send(ShelfEvent.PeerCardWithdrawn(id))
+    }
+
+    /** The link dropped: whatever was in the air, on either side, goes back. */
     private suspend fun dropAirCards() {
+        // A card sliding in from the peer when the link went: its moves and let-go will never come.
+        withdrawIncoming(peer)
         held?.let { putBack(it, tellPeer = false) }
         val waiting = catchable ?: return
         clearCatchable()

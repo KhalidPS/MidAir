@@ -15,7 +15,7 @@ import com.kotlistine.midair.core.transfer.domain.TransferProgress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class FakeTransport : Transport {
     val sent = mutableListOf<SlideMessage>()
@@ -61,7 +61,10 @@ class FakePeer(
     /** What sending a file returns. */
     var sendResult: EmptyResult<DataError> = Result.Success(Unit)
 
-    override val isLinked: Flow<Boolean> = flowOf(true)
+    /** Whether the link is up: set it to false to drop the link. */
+    val linked = MutableStateFlow(true)
+
+    override val isLinked: Flow<Boolean> = linked
 
     /** When set, a send waits for this before returning [sendResult]. */
     var sendGate: CompletableDeferred<Unit>? = null
