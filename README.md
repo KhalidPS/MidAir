@@ -30,7 +30,7 @@ Built for the [Kotlin Multiplatform Contest](https://kotlinconf.com/contest/) (K
 - [Demo videos](#demo-videos)
 - [Features](#features)
 - [How to run](#how-to-run)
-- [Judge's walkthrough](#judges-walkthrough)
+- [Walkthrough](#walkthrough)
 - [Kotlin Multiplatform architecture](#kotlin-multiplatform-architecture)
 - [How a slide works](#how-a-slide-works)
 - [Tech stack](#tech-stack)
@@ -161,7 +161,7 @@ Output: `desktopApp/build/compose/binaries/main/<format>/`. Each installer must 
 needs a JDK that includes `jpackage`; Android Studio's bundled JBR does not. Point `JAVA_HOME` at a full JDK 17+
 and add `--no-configuration-cache` if the cache still holds the old JDK path.
 
-## Judge's walkthrough
+## Walkthrough
 
 <!-- TODO(media): one screenshot per step would help here. -->
 
