@@ -95,9 +95,10 @@ Click a thumbnail to watch it on YouTube.
   press and hold *Connect*. Where the network keeps them from finding each other, the laptop shows a **QR code** and
   the phone scans it instead.
 - **Any file.** Photos, videos, PDFs, documents. The card's motion and the file's bytes travel separately, so a big
-  file never makes the card stutter, and bytes start moving before you let go.
-- **Video that keeps playing.** A video card plays across both screens while it crosses, kept in step by a shared
-  clock (ExoPlayer on Android, FFmpeg on the desktop).
+  file never makes the card stutter, and a video's bytes start moving before you let go.
+- **Video that keeps playing.** A video card plays across both screens while it crosses. The receiver follows the
+  sender's position, reported 4 times a second, and streams only the bytes it needs, so playback starts before the
+  file arrives (ExoPlayer on Android, FFmpeg on the desktop).
 - **Air gestures.** Turn on the camera: make a fist over a card to grab it, open your hand in front of the other
   device to drop it there. MediaPipe on Android, OpenCV with ONNX hand models on the desktop.
 - **Slide away to remove.** Once the devices are lined up, only the edge facing the other device sends. Drag a card
@@ -221,7 +222,8 @@ androidApp ─┐                       ┌─ desktopApp         thin shells: s
 - **MVI** in every screen: `State`, `Action`, `Event`, a `ViewModel` and a stateless, previewable `Screen`.
 - **Platform code behind common contracts.** Mostly an interface in `commonMain` with one implementation per
   platform, bound in Koin (`HandTracker`, `VideoEngine`, `LanDiscovery`, `ReceivedFileStore`). `expect`/`actual`
-  only for small UI pieces (a glow effect, image decoding, the video surface).
+  for small platform pieces: permissions, file picking, the QR scanner, image decoding, the video surface, a glow
+  effect.
   ```kotlin
   // core/designsystem › commonMain › effects/FlowingGlow.kt
   internal expect fun flowingGlowBrush(): FlowingGlowBrush?
@@ -239,11 +241,11 @@ Lines of Kotlin in `src/main` code (tests not counted):
 
 | Where | Lines | Runs on |
 |---|---:|---|
-| `commonMain` | 13,053 | Android + desktop |
+| `commonMain` | 13,107 | Android + desktop |
 | `jvmSharedMain` | 1,839 | Android + desktop |
 | `androidMain` | 4,676 | Android only |
 | `jvmMain` | 1,672 | Desktop only |
-| App shells (`androidApp`, `desktopApp`) | 1,303 | One platform each |
+| App shells (`androidApp`, `desktopApp`) | 1,264 | One platform each |
 
 **About 66 % of the app's code runs on both platforms** (58 % in `commonMain` alone). The UI, navigation,
 ViewModels, slide geometry, wire protocol, video sync, gesture detection and the database are all shared. What stays
